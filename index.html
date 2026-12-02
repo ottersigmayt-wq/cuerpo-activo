@@ -159,10 +159,18 @@ function say(t){
 }
 function hush(){try{speechSynthesis.cancel()}catch(e){}}
 let ac=null;
-function tone(fs,vol=.16,type='sine'){try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const t=ac.currentTime;
-  fs.forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),s=t+i*.12;o.type=type;o.frequency.value=f;
+function getAC(){
+  if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(e){return null}}
+  if(ac.state==='suspended')ac.resume().catch(()=>{});
+  return ac;
+}
+/* las tablets solo dejan sonar el audio si se enciende con un toque: se desbloquea en cada toque */
+function unlockAudio(){const c=getAC();if(!c)return;try{const b=c.createBuffer(1,1,22050),s=c.createBufferSource();s.buffer=b;s.connect(c.destination);s.start(0)}catch(e){}}
+['pointerdown','touchend','click','keydown'].forEach(ev=>document.addEventListener(ev,unlockAudio,{passive:true,capture:true}));
+function tone(fs,vol=.16,type='sine'){const c=getAC();if(!c)return;try{const t=c.currentTime;
+  fs.forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain(),s=t+i*.12;o.type=type;o.frequency.value=f;
   g.gain.setValueAtTime(0,s);g.gain.linearRampToValueAtTime(vol,s+.02);g.gain.exponentialRampToValueAtTime(.001,s+.45);
-  o.connect(g).connect(ac.destination);o.start(s);o.stop(s+.5)})}catch(e){}}
+  o.connect(g).connect(c.destination);o.start(s);o.stop(s+.5)})}catch(e){}}
 let toastT;
 function toast(txt,cls){const t=$('#toast');t.textContent=txt;t.className='on '+cls;clearTimeout(toastT);toastT=setTimeout(()=>t.className=cls,1000)}
 const PRAISE=['¡Muy bien!','¡Excelente!','¡Así se hace!','¡Bravo!','¡Lo hizo genial!'];
@@ -172,9 +180,27 @@ function star(){S.points++;pop('#hudN')}
 function confetti(){const E=['🎉','⭐','💪','✨','🎈'];for(let i=0;i<14;i++){const s=el('span','conf',pick(E)),a=Math.random()*Math.PI*2,d=R(120,320);
   s.style.setProperty('--dx',Math.cos(a)*d+'px');s.style.setProperty('--dy',Math.sin(a)*d+'px');s.style.setProperty('--r',R(-180,180)+'deg');
   document.body.appendChild(s);setTimeout(()=>s.remove(),1400)}}
-/* música suave de ritmo mientras se cuentan repeticiones */
-const PENTA=[262,330,392,440,392,330,294,330];let musI=0;
-setInterval(()=>{if(S.music&&anim&&anim.counting&&!(blk&&blk.paused))tone([PENTA[musI++%PENTA.length]],.05,'triangle')},600);
+/* música de fondo: bajo + acordes + melodía alegre a 96 pulsos por minuto, toda la sesión (se calla en pausa) */
+const MUS={bpm:96,next:0,beat:0,out:null,notes:0};
+const CHORDS=[[262,330,392],[220,262,330],[175,220,262],[196,247,294]];  /* Do, La menor, Fa, Sol */
+const MEL=[0,1,2,1,2,1,0,2];
+function musicOn(){return S.music&&blk&&!blk.paused&&$('#sSesion').classList.contains('on')}
+function note(c,f,t,dur,vol,type){const o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.value=f;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.03);g.gain.exponentialRampToValueAtTime(.0008,t+dur);
+  o.connect(g).connect(MUS.out);o.start(t);o.stop(t+dur+.05);MUS.notes++}
+setInterval(()=>{
+  if(!musicOn()){MUS.next=0;return}
+  const c=getAC();if(!c||c.state!=='running')return;
+  if(!MUS.out){MUS.out=c.createGain();MUS.out.gain.value=1;MUS.out.connect(c.destination)}
+  const spb=60/MUS.bpm;if(MUS.next<c.currentTime)MUS.next=c.currentTime+.05;
+  while(MUS.next<c.currentTime+.3){
+    const t=MUS.next,b=MUS.beat,ch=CHORDS[Math.floor(b/4)%4];
+    if(b%4===0){note(c,ch[0]/2,t,spb*3.6,.18,'sine');ch.forEach(f=>note(c,f,t,spb*3.8,.05,'triangle'))}
+    note(c,ch[MEL[b%8]]*2,t,spb*.85,.11,'triangle');
+    if(b%2===1)note(c,1568,t,.06,.025,'sine');
+    MUS.next+=spb;MUS.beat++;
+  }
+},100);
 
 /* ================= figura animada ================= */
 const G0=384,LEN={tor:92,neck:10,head:23,ua:50,fa:46,th:68,sh:66,ft:24};
